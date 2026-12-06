@@ -1,0 +1,29 @@
+{
+  "_note": "Mozenda agents per environment and the script each one loads from this repo (master, via its *.loader.js). Source: mozenda_agent_route table, Dec 2026. external_agent_id = Mozenda agent ID.",
+  "environments": {
+    "prod-eu": [
+      { "route_id": 11, "name": "Ingredients", "purpose": "INGREDIENTS_PACKAGING", "banner_id": null, "external_agent_id": 1001, "view_id": 1003, "input_collection_id": 1004, "script": "packaging.js" },
+      { "route_id": 8, "name": "DE Lidl shelf", "purpose": "SHELF_IMAGE", "banner_id": 2848, "external_agent_id": 1003, "view_id": 1008, "input_collection_id": 1005, "script": "lidl.js" },
+      { "route_id": 9, "name": "DE Aldi Sud shelf", "purpose": "SHELF_IMAGE", "banner_id": 3863, "external_agent_id": 1002, "view_id": 1005, "input_collection_id": 1012, "script": "aldi-sud.js" },
+      { "route_id": 10, "name": "DE Aldi shelf", "purpose": "SHELF_IMAGE", "banner_id": 2849, "external_agent_id": 1002, "view_id": 1005, "input_collection_id": 1012, "script": "aldi-sud.js" },
+      { "route_id": 6, "name": "DE Aldi Nord shelf", "purpose": "SHELF_IMAGE", "banner_id": 3862, "external_agent_id": 1005, "view_id": 1015, "input_collection_id": 1010, "script": "aldi-nord.js" },
+      { "route_id": 7, "name": "DE REWE shelf", "purpose": "SHELF_IMAGE", "banner_id": 2397, "external_agent_id": 1006, "view_id": 1018, "input_collection_id": 1021, "script": "rewe.js" }
+    ],
+    "prod-us": [
+      { "route_id": 12, "name": "Ingredients", "purpose": "INGREDIENTS_PACKAGING", "banner_id": null, "external_agent_id": 1009, "view_id": 1024, "input_collection_id": 1019, "script": "packaging.js" },
+      { "route_id": 8, "name": "DE Lidl shelf", "purpose": "SHELF_IMAGE", "banner_id": 2848, "external_agent_id": 1010, "view_id": 1027, "input_collection_id": 1020, "script": "lidl.js" },
+      { "route_id": 9, "name": "DE Aldi Sud shelf", "purpose": "SHELF_IMAGE", "banner_id": 3863, "external_agent_id": 1008, "view_id": 1022, "input_collection_id": 1018, "script": "aldi-sud.js" },
+      { "route_id": 10, "name": "DE Aldi shelf", "purpose": "SHELF_IMAGE", "banner_id": 2849, "external_agent_id": 1008, "view_id": 1022, "input_collection_id": 1018, "script": "aldi-sud.js" },
+      { "route_id": 7, "name": "DE Aldi Nord shelf", "purpose": "SHELF_IMAGE", "banner_id": 3862, "external_agent_id": 1007, "view_id": 1020, "input_collection_id": 1017, "script": "aldi-nord.js" },
+      { "route_id": 11, "name": "DE REWE shelf", "purpose": "SHELF_IMAGE", "banner_id": 2397, "external_agent_id": 1011, "view_id": 1029, "input_collection_id": 1022, "script": "rewe.js" }
+    ],
+    "dev": [
+      { "route_id": 1, "name": "Ingredients", "purpose": "INGREDIENTS_PACKAGING", "banner_id": null, "external_agent_id": 1166, "view_id": 1783, "input_collection_id": 1248, "script": "packaging.js" },
+      { "route_id": 5, "name": "DE Lidl shelf", "purpose": "SHELF_IMAGE", "banner_id": 2848, "external_agent_id": 1172, "view_id": 1795, "input_collection_id": 1246, "script": "lidl.js" },
+      { "route_id": 3, "name": "DE Aldi shelf", "purpose": "SHELF_IMAGE", "banner_id": 3863, "external_agent_id": 1171, "view_id": 1792, "input_collection_id": 1245, "script": "aldi-sud.js" },
+      { "route_id": 4, "name": "DE Aldi shelf", "purpose": "SHELF_IMAGE", "banner_id": 2849, "external_agent_id": 1171, "view_id": 1792, "input_collection_id": 1245, "script": "aldi-sud.js" },
+      { "route_id": 6, "name": "DE REWE shelf", "purpose": "SHELF_IMAGE", "banner_id": 2397, "external_agent_id": 1173, "view_id": 1802, "input_collection_id": 1249, "script": "rewe.js" },
+      { "route_id": 2, "name": "Default shelf", "purpose": "SHELF_IMAGE", "banner_id": null, "external_agent_id": 1169, "view_id": 1788, "input_collection_id": 1237, "script": "TO CONFIRM" }
+    ]
+  }
+}
