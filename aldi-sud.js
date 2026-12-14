@@ -537,6 +537,7 @@ FIELDS:
 - "barcode" - the number printed under the barcode ON THIS PACK, all 8, 12 or 13 digits, copied exactly as printed, left to right. If ANY digit will not resolve, null - never a "?", never a guessed or dropped digit. The barcode is usually on the back or the bottom, so null is the normal answer on a shelf photo. Never from the tag, never from memory
 - "originOnPack" - the country-of-origin statement printed ON THIS PACK, verbatim, WITHOUT its heading: "Herkunft: Spanien" -> "Spanien", "Ursprung: Italien" -> "Italien", "Ursprungsland: Peru" -> "Peru", "Made in Germany" -> "Germany". ONLY an explicit origin statement - a manufacturer or distributor address ("Hergestellt für Lidl, Neckarsulm") is NOT an origin, and neither is "EU-Landwirtschaft / Nicht-EU-Landwirtschaft". null if not printed or not legible. Never from the tag, never from the brand or the language
 - "organicCodeOnPack" - the organic control code printed ON THIS PACK, as printed ("DE-ÖKO-006"). null if not printed or not legible. Never from the tag
+- "organicSeal" - is the WHOLE PRODUCT in this pack sold as organic? true ONLY when THIS PACK shows an organic certification seal or logo (the EU organic leaf, "USDA ORGANIC", the German hexagonal "Bio" seal, "Bioland", "Demeter", "Naturland") or its product NAME itself says organic ("Bio-Joghurt", "Bio Haferflocken"). false when "organic", "bio" or "ökologisch" appears ONLY beside individual ingredients or in an ingredient footnote ("¹aus kontrolliert ökologischem Anbau"): those ingredients are organic, the product is not. An organic control code on its own is NOT a seal. Never from the tag
 - "ingredients.rawText" - the exact declaration after the heading, line wraps joined with one space and wrap-hyphens removed. Same words, order, punctuation, script and capitalisation. Do NOT translate or re-order. Do NOT include the "Contains:" sentence
 - "ingredients.isPartial" - a real BOOLEAN. true when the list is cut off, curves out of view, blurs mid-list or is hidden. false when read heading to end. null when there is no ingredient text
 - "ingredients.activeIngredients" - ONLY from an "Active ingredients"/"Wirkstoffe" table. "name", "strength" ("3.0${PCT}", "500 mg") and "purpose" are different printed columns - never merge them. [] for food and cosmetics, which is nearly always
@@ -742,6 +743,7 @@ Return ONE JSON OBJECT with the single key "tags", in the order you located the 
           barcode: { type: 'STRING', nullable: true },
           originOnPack: { type: 'STRING', nullable: true },
           organicCodeOnPack: { type: 'STRING', nullable: true },
+          organicSeal: { type: 'BOOLEAN', nullable: true },
 
           ingredients: {
             type: 'OBJECT',
@@ -819,7 +821,7 @@ Return ONE JSON OBJECT with the single key "tags", in the order you located the 
         propertyOrdering: [
           'box2d', 'tagIndex', 'bindConfidence', 'bindBasis',
           'nameOnPack', 'brandOnPack', 'netContent', 'barcode',
-          'originOnPack', 'organicCodeOnPack',
+          'originOnPack', 'organicCodeOnPack', 'organicSeal',
           'ingredients', 'nutritionFacts', 'productClaims',
           'healthScores', 'languageCode'
         ]
@@ -1422,6 +1424,13 @@ This time do NOT return the ingredient declaration or the product claims - they 
       return ymin < ymax && xmin < xmax ? [ymin, xmin, ymax, xmax] : null;
     }
 
+    // The product's own name says organic: "Bio-Joghurt", "Organic Black
+    // Beans", "Öko Tomaten". Whole words only, so "Biotin" does not count.
+    const ORGANIC_NAME = /(?<!\p{L})(bio|organic|organique|biologique|biologico|biológico|ecologico|ecológico|ökologisch|öko)(?!\p{L})/iu;
+    // A claim that is an organic certification seal, not an ingredient
+    // note: "USDA ORGANIC", "EU-Bio", "Bio-Siegel", "Demeter", "BIO".
+    const ORGANIC_SEAL_CLAIM = /(?<!\p{L})(usda|certified|eu|zertifiziert\p{L}*)[\s-]*(organic|bio)(?!\p{L})|bio[\s-]?siegel|(?<!\p{L})(demeter|bioland|naturland)(?!\p{L})|agriculture biologique|^\s*(bio|organic)\s*$/iu;
+
     function cleanText(value, maxChars) {
       if (isBlank(value)) return null;
       const s = String(value).replace(/\s+/g, ' ').trim();
@@ -1539,6 +1548,13 @@ This time do NOT return the ingredient declaration or the product claims - they 
       if (originOnPack) out.origin_on_pack = originOnPack;
       const organicCodeOnPack = cleanText(pkg.organicCodeOnPack, CONFIG.PACKAGING_MAX_LIST_ITEM_CHARS);
       if (organicCodeOnPack) out.organic_code_on_pack = organicCodeOnPack;
+      // The pack sells the whole product as organic (CM-2422, CM-2423): a
+      // seal, or the name says so. A control code alone does not count -
+      // it is printed whenever a single ingredient is organic.
+      const claimsRead = cleanTextList(pkg.productClaims, CONFIG.PACKAGING_MAX_CLAIMS, CONFIG.PACKAGING_MAX_LIST_ITEM_CHARS);
+      if (pkg.organicSeal === true || ORGANIC_NAME.test(name || '') || claimsRead.some(claim => ORGANIC_SEAL_CLAIM.test(claim))) {
+        out.organic_on_pack = true;
+      }
 
       const src = pkg.ingredients && typeof pkg.ingredients === 'object' ? pkg.ingredients : {};
       const ingredients = {};
@@ -2057,17 +2073,24 @@ This time do NOT return the ingredient declaration or the product claims - they 
       const extras = Array.isArray(label.extras) ? label.extras : [];
 
       // organic_code is a standard key, not an extra: the control code as
-      // printed ("DE-ÖKO-006"). A printed code is itself the organic mark.
+      // printed ("DE-ÖKO-006"). On a shelf label a code is the organic mark,
+      // because the label describes the whole product. On a PACK it is not:
+      // the pack prints it whenever one ingredient is organic (CM-2422), so
+      // only the pack's seal or name makes the product organic (CM-2423).
       const organicCode = extras.find(extra => extra && String(extra.key || '').trim().toLowerCase() === 'organic_code' && !isBlank(extra.value));
       if (organicCode) raw.organic_code = String(organicCode.value).trim().slice(0, CONFIG.RAW_MAX_VALUE_CHARS);
-      if (label.organic === true || raw.organic_code) {
-        raw.organic = true;
-      } else if (packaging && packaging.organic_code_on_pack) {
-        // The tag shows no organic mark, but the bound pack prints a code.
-        raw.organic_code = packaging.organic_code_on_pack.slice(0, CONFIG.RAW_MAX_VALUE_CHARS);
-        raw.organic = true;
+      const packOrganic = !!(packaging && packaging.organic_on_pack);
+      if (label.organic === true || raw.organic_code || packOrganic) raw.organic = true;
+      if (packaging && (packaging.organic_on_pack || packaging.organic_code_on_pack)) {
         packaging = Object.assign({}, packaging);
-        delete packaging.organic_code_on_pack;
+        delete packaging.organic_on_pack;
+        // The pack's code is lifted next to organic only when the product
+        // is organic; otherwise it stays in packaging, where it describes
+        // the ingredients it was printed for.
+        if (raw.organic && !raw.organic_code && packaging.organic_code_on_pack) {
+          raw.organic_code = packaging.organic_code_on_pack.slice(0, CONFIG.RAW_MAX_VALUE_CHARS);
+          delete packaging.organic_code_on_pack;
+        }
         if (Object.keys(packaging).length === 0) packaging = null;
       }
 

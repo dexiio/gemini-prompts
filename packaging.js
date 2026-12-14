@@ -44,6 +44,8 @@
  *   Ingredients, nutrition, claims, scores: the PACKAGING only, under
  *     RAW_DATA_JSON.packaging.
  *   country_of_origin and organic: the label first, the pack second.
+ *     The pack makes a product organic only by a seal or its name, never
+ *     by its control code alone (CM-2422, CM-2423).
  *
  * PACK_SIZE
  *   Counts separately sellable units, each in its own retail packaging (6
@@ -472,7 +474,7 @@ FIELDS, in the order you will write them:
     - an unlabelled produce PLU: 4 digits from 3000-4999, or 5 digits starting with 9
     A PLU NEVER goes in productId. A barcode on the PACKAGING is never the label's upc - it belongs to SECTION B
 
-10. "organic" - true only when the label shows an organic logo or badge ("BIO", the EU leaf) or an organic control code ("DE-ÖKO-006")
+10. "organic" - true only when the label shows an organic logo or badge ("BIO", the EU leaf, "USDA ORGANIC"), names the product itself as organic ("Bio-Joghurt", "Organic Black Beans"), or prints an organic control code ("DE-ÖKO-006")
 
 11. "extras" - anything else printed on the label, as {"key","value"}, values exactly as printed:
     "variant", "package", "pack_printed", "size_variants", "example_weight", "variable_weight", "price_on_pack", "unit_price_text", "promo_badge", "promo_valid_text", "tag_code", "has_qr" as above, and "organic_code" (the control code as printed), "origin" (the origin line without its heading: "Ursprung: Italien" -> "Italien", "Herkunft: s. Etikett" -> "s. Etikett"), "grade" ("Klasse: I" -> "I"), "variety", "label_type" ("paper", "esl_eink", "produce_sign", "handwritten")
@@ -492,7 +494,7 @@ Every packaging image shows the SAME product. Read them TOGETHER into ONE record
 
 CRITICAL RULES
 1. RETURN ONLY CHARACTERS YOU CAN SEE printed on the pack in the images
-2. YOUR PRODUCT KNOWLEDGE IS FORBIDDEN AS A SOURCE. You will recognise many brands; a recited ingredient list is indistinguishable from a read one, which is why it is banned
+2. YOUR PRODUCT KNOWLEDGE IS FORBIDDEN AS A SOURCE. You will recognise many brands; a recited ingredient list is indistinguishable from a read one, which is why it is banned. A brand sells many flavours and changes its recipes, so the pack in THIS photo is often NOT the version you remember: copy its declaration word by word, line by line, from the photo. Text printed sideways or upside down is read the same way
 3. A panel that was not photographed is not there: null and [] are the normal, correct answer for it, and you must not compensate
 4. NEVER complete a word, list or table whose end you cannot read - return what you read and set "isPartial" true
 5. NEVER calculate, convert, estimate or infer - no Nutri-Score from a nutrition table, no servings from a net weight
@@ -512,14 +514,19 @@ FIELDS:
 - "barcode" - the number printed under the barcode ON THE PACK, all 8, 12 or 13 digits, copied exactly as printed, left to right. If ANY digit will not resolve, null - never a "?", never a guessed or dropped digit. Never from the label, never from memory
 - "originOnPack" - the country-of-origin statement printed on the pack, verbatim, WITHOUT its heading: "Herkunft: Spanien" -> "Spanien", "Ursprungsland: Peru" -> "Peru", "Made in Germany" -> "Germany". ONLY an explicit origin statement - a manufacturer or distributor address is NOT an origin, and neither is "EU-Landwirtschaft / Nicht-EU-Landwirtschaft". null if not printed or not legible
 - "organicCodeOnPack" - the organic control code printed on the pack, as printed ("DE-ÖKO-006"). null if not printed or not legible
+- "organicSeal" - is the WHOLE PRODUCT sold as organic? true ONLY when the pack shows an organic certification seal or logo (the EU organic leaf, "USDA ORGANIC", the German hexagonal "Bio" seal, "Bioland", "Demeter", "Naturland", "AB Agriculture Biologique") or the product NAME itself says organic ("Bio-Joghurt", "Organic Black Beans", "Bio Haferflocken"). false when "organic", "bio" or "ökologisch" appears ONLY beside individual ingredients or in an ingredient footnote ("Pfeffer¹ ... ¹aus kontrolliert ökologischem Anbau", "*organic"): those ingredients are organic, the product is not. An organic control code on its own is NOT a seal - it is printed whenever any ingredient is organic. null when no pack is readable
+- "ingredients.sourceImage" - the number of the IMAGE the declaration is printed in (the n of "IMAGE n"). Read rawText from that image only. null when there is no ingredient text
 - "ingredients.rawText" - the exact declaration after the heading ("Zutaten", "Ingredients", "Ingrédients"), line wraps joined with one space and wrap-hyphens removed. Same words, order, punctuation, script and capitalisation. Do NOT translate or re-order. Do NOT include the "Contains:" sentence
 - "ingredients.isPartial" - a real BOOLEAN. true when the list is cut off, curves out of view, blurs mid-list or is hidden. false when read heading to end. null when there is no ingredient text
 - "ingredients.activeIngredients" - ONLY from an "Active ingredients"/"Wirkstoffe" table: "name", "strength" ("3.0${PCT}", "500 mg") and "purpose" as separate printed columns. [] for food and cosmetics, which is nearly always
 - "ingredients.allergensContains" - allergens declared present, from a "Contains:"/"Enthält" sentence OR items in BOLD, UPPERCASE or underlined inside the list. As printed, never inferred. [] if none
 - "ingredients.allergensMayContain" - trace warnings ("Kann Spuren von ... enthalten"), kept STRICTLY apart from allergensContains. [] if none
-- "nutritionFacts" - the WHOLE OBJECT is null unless a nutrition table is printed and readable:
+- "nutritionFacts" - the nutrition table ("Nährwerte", "Nutrition Facts", "Nutrition information", "Valeurs nutritionnelles"). Look for it on EVERY packaging image - it is often on the back or side, rotated 90°, behind glare or in a multilingual block where each row name is printed in several languages separated by "/":
+  * READ EVERY ROW YOU CAN. Glare, a sticker, a fold or the frame edge hiding SOME rows or the top of the panel is normal: return the rows you can read, leave out the ones you cannot, and set "isPartial" true. Never drop a whole table because part of it is hidden
+  * The WHOLE OBJECT is null ONLY when no nutrition table is photographed, or not a single row of it is readable
+  * "isPartial" - a real BOOLEAN: true when any row or column of the table is hidden or cut off, false when you read it top to bottom
   * "servingsPerContainer" / "servingSize" - as printed, as strings. NEVER calculated
-  * "basis" - ONE value for the panel, as printed ("per 100g", "je 100 g", "per serving"). If two columns are printed, return the PER SERVING column and say so here
+  * "basis" - ONE column for the panel, as printed ("per 100g", "je 100 g", "ø/100 g", "per serving"). When the table prints a per 100 g / per 100 ml column, return THAT column, even if a per-serving or per-portion column is printed beside it. Otherwise return the per-serving column. Never mix values from two columns
   * "nutrients" - one object per row, in printed order. "name" standardized to ENGLISH ("Brennwert" -> "Calories", "Fett" -> "Total Fat", "davon gesättigte Fettsäuren" -> "Saturated Fat", "Kohlenhydrate" -> "Carbohydrates", "davon Zucker" -> "Sugars", "Eiweiß" -> "Protein", "Ballaststoffe" -> "Fiber"). This is the ONLY field you may translate
   * SALT vs SODIUM ARE TWO DIFFERENT NUTRIENTS and are NEVER converted into each other. Decide from the PRINTED WORD: "Salz"/"Salt"/"Sel"/"Sale"/"Sal"/"Zout" -> "Salt", "Natrium"/"Sodium"/"Sodio" -> "Sodium"
   * "amount" - the value WITHOUT its unit ("21.3", "< 0.5", "0"), always with a DOT decimal: "21,3" -> "21.3". A thousands separator is dropped: "2.038 kJ" -> "2038". Never round or re-scale
@@ -651,10 +658,12 @@ No markdown fences, no text outside the object. NEVER guess.`;
         barcode: { type: 'STRING', nullable: true },
         originOnPack: { type: 'STRING', nullable: true },
         organicCodeOnPack: { type: 'STRING', nullable: true },
+        organicSeal: { type: 'BOOLEAN', nullable: true },
         ingredients: {
           type: 'OBJECT',
           nullable: true,
           properties: {
+            sourceImage: { type: 'INTEGER', nullable: true },
             rawText: { type: 'STRING', nullable: true },
             isPartial: { type: 'BOOLEAN', nullable: true },
             activeIngredients: {
@@ -673,7 +682,7 @@ No markdown fences, no text outside the object. NEVER guess.`;
             allergensMayContain: { type: 'ARRAY', items: { type: 'STRING' } }
           },
           propertyOrdering: [
-            'rawText', 'isPartial', 'activeIngredients',
+            'sourceImage', 'rawText', 'isPartial', 'activeIngredients',
             'allergensContains', 'allergensMayContain'
           ]
         },
@@ -684,6 +693,7 @@ No markdown fences, no text outside the object. NEVER guess.`;
             servingsPerContainer: { type: 'STRING', nullable: true },
             servingSize: { type: 'STRING', nullable: true },
             basis: { type: 'STRING', nullable: true },
+            isPartial: { type: 'BOOLEAN', nullable: true },
             nutrients: {
               type: 'ARRAY',
               items: {
@@ -698,7 +708,7 @@ No markdown fences, no text outside the object. NEVER guess.`;
               }
             }
           },
-          propertyOrdering: ['servingsPerContainer', 'servingSize', 'basis', 'nutrients']
+          propertyOrdering: ['servingsPerContainer', 'servingSize', 'basis', 'isPartial', 'nutrients']
         },
         productClaims: { type: 'ARRAY', items: { type: 'STRING' } },
         healthScores: {
@@ -718,7 +728,7 @@ No markdown fences, no text outside the object. NEVER guess.`;
       },
       propertyOrdering: [
         'brandOnPack', 'nameOnPack', 'brandOnPackDisplay', 'nameOnPackDisplay', 'netContent', 'packItemSize', 'packItemUom', 'packCount',
-        'barcode', 'originOnPack', 'organicCodeOnPack',
+        'barcode', 'originOnPack', 'organicCodeOnPack', 'organicSeal',
         'ingredients', 'nutritionFacts', 'productClaims', 'healthScores', 'languageCode'
       ]
     };
@@ -1309,6 +1319,13 @@ This time do NOT return the ingredient declaration or the product claims - they 
       return ymin < ymax && xmin < xmax ? [ymin, xmin, ymax, xmax] : null;
     }
 
+    // The product's own name says organic: "Bio-Joghurt", "Organic Black
+    // Beans", "Öko Tomaten". Whole words only, so "Biotin" does not count.
+    const ORGANIC_NAME = /(?<!\p{L})(bio|organic|organique|biologique|biologico|biológico|ecologico|ecológico|ökologisch|öko)(?!\p{L})/iu;
+    // A claim that is an organic certification seal, not an ingredient
+    // note: "USDA ORGANIC", "EU-Bio", "Bio-Siegel", "Demeter", "BIO".
+    const ORGANIC_SEAL_CLAIM = /(?<!\p{L})(usda|certified|eu|zertifiziert\p{L}*)[\s-]*(organic|bio)(?!\p{L})|bio[\s-]?siegel|(?<!\p{L})(demeter|bioland|naturland)(?!\p{L})|agriculture biologique|^\s*(bio|organic)\s*$/iu;
+
     function cleanText(value, maxChars) {
       if (isBlank(value)) return null;
       const s = String(value).replace(/\s+/g, ' ').trim();
@@ -1348,11 +1365,22 @@ This time do NOT return the ingredient declaration or the product claims - they 
       if (originOnPack) out.origin_on_pack = originOnPack;
       const organicCodeOnPack = cleanText(pkg.organicCodeOnPack, CONFIG.PACKAGING_MAX_LIST_ITEM_CHARS);
       if (organicCodeOnPack) out.organic_code_on_pack = organicCodeOnPack;
+      // The pack sells the whole product as organic (CM-2422, CM-2423): a
+      // seal, or the name says so. A control code alone does not count -
+      // it is printed whenever a single ingredient is organic.
+      const claimsRead = cleanTextList(pkg.productClaims, CONFIG.PACKAGING_MAX_CLAIMS, CONFIG.PACKAGING_MAX_LIST_ITEM_CHARS);
+      if (pkg.organicSeal === true || ORGANIC_NAME.test(name || '') || claimsRead.some(claim => ORGANIC_SEAL_CLAIM.test(claim))) {
+        out.organic_on_pack = true;
+      }
 
       const src = pkg.ingredients && typeof pkg.ingredients === 'object' ? pkg.ingredients : {};
       const ingredients = {};
       const rawText = cleanText(src.rawText, CONFIG.PACKAGING_MAX_INGREDIENT_CHARS);
       if (rawText) ingredients.raw_text = rawText;
+      // Which photo the declaration was read from, so a reviewer can check
+      // it against that photo (CM-2425).
+      const sourceImage = Number(src.sourceImage);
+      if (rawText && Number.isInteger(sourceImage) && sourceImage > 0) ingredients.source_image = sourceImage;
 
       const parsed = cleanTextList(splitIngredients(rawText), CONFIG.PACKAGING_MAX_PARSED_ITEMS, CONFIG.PACKAGING_MAX_LIST_ITEM_CHARS);
       if (parsed.length) ingredients.parsed_list = parsed;
@@ -1409,6 +1437,7 @@ This time do NOT return the ingredient declaration or the product claims - they 
           }
           nutrients.push(entry);
         }
+        if (nutrients.length && typeof nf.isPartial === 'boolean') nutrition.is_partial = nf.isPartial;
         if (nutrients.length) nutrition.nutrients = nutrients;
         // A panel with no readable rows carries no information.
         if (nutrients.length) out.nutrition_facts = nutrition;
@@ -1749,17 +1778,24 @@ This time do NOT return the ingredient declaration or the product claims - they 
       const extras = Array.isArray(label.extras) ? label.extras : [];
 
       // organic_code is a standard key, not an extra: the control code as
-      // printed ("DE-ÖKO-006"). A printed code is itself the organic mark.
+      // printed ("DE-ÖKO-006"). On a shelf label a code is the organic mark,
+      // because the label describes the whole product. On a PACK it is not:
+      // the pack prints it whenever one ingredient is organic (CM-2422), so
+      // only the pack's seal or name makes the product organic (CM-2423).
       const organicCode = extras.find(extra => extra && String(extra.key || '').trim().toLowerCase() === 'organic_code' && !isBlank(extra.value));
       if (organicCode) raw.organic_code = String(organicCode.value).trim().slice(0, CONFIG.RAW_MAX_VALUE_CHARS);
-      if (label.organic === true || raw.organic_code) {
-        raw.organic = true;
-      } else if (packaging && packaging.organic_code_on_pack) {
-        // The tag shows no organic mark, but the bound pack prints a code.
-        raw.organic_code = packaging.organic_code_on_pack.slice(0, CONFIG.RAW_MAX_VALUE_CHARS);
-        raw.organic = true;
+      const packOrganic = !!(packaging && packaging.organic_on_pack);
+      if (label.organic === true || raw.organic_code || packOrganic) raw.organic = true;
+      if (packaging && (packaging.organic_on_pack || packaging.organic_code_on_pack)) {
         packaging = Object.assign({}, packaging);
-        delete packaging.organic_code_on_pack;
+        delete packaging.organic_on_pack;
+        // The pack's code is lifted next to organic only when the product
+        // is organic; otherwise it stays in packaging, where it describes
+        // the ingredients it was printed for.
+        if (raw.organic && !raw.organic_code && packaging.organic_code_on_pack) {
+          raw.organic_code = packaging.organic_code_on_pack.slice(0, CONFIG.RAW_MAX_VALUE_CHARS);
+          delete packaging.organic_code_on_pack;
+        }
         if (Object.keys(packaging).length === 0) packaging = null;
       }
 
