@@ -40,11 +40,28 @@
  *      Often under a header card: TIEFPREIS (permanent low price, NOT a
  *      promo), Bio (organic), Regional.
  *
+ *   D. Paper strip + segment price screen side by side (deli chillers,
+ *      added 2026-12-17 from REWE Wilhelm Brandenburg shelf photos):
+ *        0699236 061 0010 0946           <- 7-digit ARTICLE NUMBER first, no date
+ *        GEFLUEGEL SALAMI / LIGHT  50g ST / WILTMANN
+ *        4001956218811                    <- barcode number ABOVE the barcode
+ *      The price sits on a separate LCD screen to the right, which shows
+ *      unlit "8" segments ("188" before "1.59"). The strip's top line runs
+ *      right under the sleeve edge and is often clipped. The barcode
+ *      number can be a store-internal EAN-8 ("21077524").
+ *
  * ARTICLE NUMBER AND BARCODE
- *   SKU is the 7-digit REWE article number (labels B and C only), so
+ *   SKU is the 7-digit REWE article number (labels B, C and D), so
  *   SKU_MIN_DIGITS and SKU_MAX_DIGITS are both 7. UPC is the barcode
- *   number REWE prints in full on labels A and C, validated by its check
+ *   number REWE prints in full on labels A, C and D, validated by its check
  *   digit; a reading with an unresolved "?" digit is never shipped.
+ *
+ *   OTHER FORMATS: the prompt tells the model to identify a number by its
+ *   ROLE, not its format, so a clearly read article number of another
+ *   length still comes back. It does not reach the SKU column; it goes to
+ *   RAW_DATA_JSON "article_number_nonstandard" for review (see
+ *   nonstandardArticleNumber). A UPC starting with "2" is a store-internal
+ *   code and is marked "upc_scope": "store".
  *
  * LOYALTY
  *   A price the tag gates behind REWE Bonus goes to LOYALTY_PRICE. Not
@@ -127,6 +144,15 @@
       // 7 digits count, which keeps those codes out of the SKU.
       SKU_MIN_DIGITS: 7,
       SKU_MAX_DIGITS: 7,
+
+      // An article number the model read clearly (no "?", both readings
+      // agree) but whose length is outside SKU_MIN/MAX_DIGITS. It never
+      // ships as SKU - it goes to RAW_DATA_JSON "article_number_nonstandard"
+      // so a new tag format shows up in review instead of vanishing.
+      // Lengths outside this range are not recorded. false = off.
+      SKU_NONSTANDARD_TO_RAW: true,
+      SKU_NONSTANDARD_MIN_DIGITS: 5,
+      SKU_NONSTANDARD_MAX_DIGITS: 10,
 
       // true drops any productId the model did not back with a printed
       // token. It is OFF because a single omission by the model then empties
@@ -364,11 +390,12 @@ FOUR RULES
 
 NOT EVERYTHING IN THE PHOTO IS A TAG
 The red "REWE" print on a shelf-ready box, the labels printed on the packs (with their own barcode, weight and date), Nutri-Score and animal-welfare badges, and shelf-talkers are NOT tags. A header card ("TIEFPREIS", "Bio", "Regional") is NOT a tag of its own either - it belongs to the label directly below it
+A red "Kurze Resthaltbarkeit" / "-30 %" sticker stuck ON A PACK is a markdown on that one pack, NOT a tag. Its prices ("1.74 €", "Bisher: 2.49 €"), its QR square and its long number never go on any row - the shelf tag keeps its own printed price, even when the sticker's "Bisher" price matches it
 
 SHOT THROUGH GLASS
 Chiller and freezer fronts and the clear plastic shelf edges reflect the aisle lights back at the camera. Digits under a reflection are NOT readable, however plausible a guess looks. Return null for whatever the glare covers and keep the fields you can genuinely read. A partly-read price is not a price
 
-THE TAGS - REWE Germany uses three kinds. Decide which one you are reading first.
+THE TAGS - REWE Germany uses four kinds. Decide which one you are reading first.
 
 A. SMALL ELECTRONIC LABEL (packaged groceries, grey e-ink):
    PISTAZIEN MAX KIENE                     <- ONE capitals line: product, then the BRAND LAST
@@ -403,6 +430,20 @@ C. PRINTED PAPER LABEL (meat, deli, chilled cabinets):
    - "Bio" (green, with the EU organic hexagon) - an organic mark, NOT a discount
    - "Regional" (yellow, with a tractor) - a regional mark, NOT a discount
 
+D. PAPER STRIP + PRICE SCREEN (deli and chilled cabinets): a paper strip on the left and a separate small LCD screen clipped beside it on the right. Together they are ONE tag:
+   0699236  061  0010  0946                <- top line, tiny: the 7-digit ARTICLE NUMBER FIRST, then codes. No date
+   GEFLUEGEL SALAMI                        <- name, capitals, abbreviated, may run over two lines
+   LIGHT                         50g ST    <- size + package on the right
+   WILTMANN                                <- brand, on its own line ("W.BRANDENBURG", "REWE BIO")
+   [Nutri-Score box]    4001956218811      <- the barcode number, printed ABOVE the barcode
+   [barcode]
+   ---- screen, right ----
+   1.59                                    <- the price, large
+   △□○   A R                               <- status icons, NOT text
+   1kg = 31.80€                            <- unit price
+   [barcode, no digits]                    <- the screen's own barcode: ignore it
+   The barcode number may be 8 digits ("21077524") instead of 13.
+
 FIELDS, in the order you will write them:
 
 1. "tagLocation" - where this tag is, as above. Write it FIRST, before reading anything on the tag
@@ -412,11 +453,12 @@ FIELDS, in the order you will write them:
    - Label A: ONE line with the brand LAST. Split off the brand ONLY when you are sure the last word(s) are a brand name: "PISTAZIEN MAX KIENE" -> brand "MAX KIENE", name "PISTAZIEN"; "MIT BUTTER SORT. RAMA" -> brand "RAMA", name "MIT BUTTER SORT."; "BAR STYLE MIX REWE" -> brand "REWE", name "BAR STYLE MIX". If you are not sure where the brand starts, brand is null and the whole line is the name. ALWAYS also put the whole line, as printed, in extras "name_line"
    - Label B: a brand at the START of the first line ("REWE Beste Wahl", "REWE Bio", "ja!") is the brand and the rest is the name: "REWE Beste Wahl Grüne Tafeläpfel" -> brand "REWE Beste Wahl", name "Grüne Tafeläpfel". No brand words -> brand null ("Speisekartoffeln vorw. festk.")
      The lines under it go to extras: the variety ("Granny Smith", "Laura-rotschalig") -> "variety", "Ursprung: Italien" -> "origin" = "Italien", "Klasse I" -> "grade" = "I", "Deklaration s. Etikett" -> "declaration_note"
-   - Label C: the capitals line(s) under the top line are the name; the line under them is the brand ("JA!", "FEINE WELT", "RIBWORLD", "EINFACH BIO", even a short code like "WB")
+   - Label C and D: the capitals line(s) under the top line are the name; the line under them is the brand ("JA!", "FEINE WELT", "RIBWORLD", "EINFACH BIO", "W.BRANDENBURG", even a short code like "WB")
    - A name broken over two lines is joined with a space
    "brandDisplay" / "nameDisplay" - the SAME brand and name again, written in Proper Case for display. Every word starts with a capital and the rest is lower case; small words (und, oder, mit, ohne, aus, in, im, auf, von, zum, zur, für, der, die, das, and, of, the, with) stay lower case unless they are the first word; a brand you know is written in its own official spelling ("TRADER JOE'S" -> "Trader Joe's", "MOSER ROTH" -> "Moser Roth", "SCHOKO-FRUCHTAUFSTRICH MIT KIRSCHEN" -> "Schoko-Fruchtaufstrich mit Kirschen"). Same words, same abbreviations, same order as "brand" / "name" - ONLY the capitals change. Never translate, never expand an abbreviation, never add a word. null when "brand" / "name" is null
 
 3. PRICES - the cents are printed smaller and raised: a big "6" with a small "49" is "6.49". Read every digit left to right - do not drop the first one. Return a dot decimal with no symbol: "6,49" -> "6.49". "-.99" is "0.99", "7.-" and "7,-" are "7.00"
+   - SEGMENT SCREENS (label D): every digit position shows faint grey UNLIT segments, usually a pale "8". Read ONLY the dark segments. Pale 8-shapes before or inside a number are not digits: "188" in front of "1.59" -> "1.59", never "181.59"; the same for the unit price ("1kg = 31.80€"). A digit whose dark segments you cannot separate from the pale ones makes the price unreadable
    - ONE price -> "regularPrice"
    - "AKTION" (the magenta or red label, or the red AKTION header) with ONE price and no old price -> "promoPrice", regularPrice null
    - NO PRICE, only a note that the pack carries it ("Preis siehe Packung", "Preis s. Etikett") -> every price field null, plus extras "price_on_pack" as printed and "variable_weight" = "true". Still read the unit price ("1 kg = 4.99")
@@ -435,7 +477,7 @@ FIELDS, in the order you will write them:
 
 5. "itemSize" / "itemUom" - the net quantity of ONE item, from the size line. Write the unit as "g", "kg", "ml", "l" or "Stück":
    - "225-Gramm-Dose" -> "225" and "g", extras "package" = "Dose"; "2-Kilogramm-Beutel" -> "2" and "kg", package "Beutel"; "1-Liter-Flasche" -> "1" and "l", package "Flasche"
-   - "400 g PK" / "560g PK" -> "400" and "g", extras "package" = "PK"
+   - "400 g PK" / "560g PK" -> "400" and "g", extras "package" = "PK"; "50g ST" -> "50" and "g", package "ST"
    - Loose produce priced per kilogram ("1 kg" on its own) -> "1" and "kg"
    - A MULTIPACK ("6x0,5-Liter-Flaschen", "4 x 125 g") -> the COMPONENT is the size: "0.5" and "l", plus extras "pack_printed" as printed. When a total is also printed, add extras "total_size_printed"
    - A PACK COUNT with no component size ("6er Pack", "6-Pack", "2ER PACK") -> extras "pack_printed" as printed. The count is never "itemSize"; a net quantity printed beside it is still the size
@@ -455,15 +497,21 @@ FIELDS, in the order you will write them:
    - The article number and the barcode number are the smallest print on the tag, so "identifiers" is routinely lower than "price". That is the expected and useful answer, not a failure
    - These grades REPORT how the reading went. They do not decide what you fill in: a "medium" here does not empty a field you genuinely read
 
-8. THE ARTICLE NUMBER - REWE's own 7-digit number. ONLY labels B and C print it:
+8. THE ARTICLE NUMBER - REWE's own item number, normally 7 digits. Labels B, C and D print it:
    - Label B: under the barcode at the bottom-left, BEFORE the 3-digit code ("8847268   024" -> "8847268")
-   - Label C: the FIRST group of the tiny top line ("2432136  057  0004  24.08.26  0123" -> "2432136")
+   - Label C and D: the FIRST group of the tiny top line ("2432136  057  0004  24.08.26  0123" -> "2432136"; "0699236  061  0010  0946" -> "0699236")
    - Label A has NONE: "productIdPrinted", "productIdCheck" and "productId" are null. Its 3-digit number beside the square code ("510", "017", "193") is NOT an article number -> extras "tag_code"
+   - ANOTHER LAYOUT OR FORMAT: tags change. When a tag matches none of A-D, or its numbers are not where or how described above, do not drop a number you can read clearly - decide what it IS by its ROLE, not by its length or position:
+     · the tag's ARTICLE NUMBER - REWE's item number for this product: the first group of a code line, or a number standing on its own beside the tag's barcode, apart from dates, prices, sizes and short 3-4 digit codes -> "productIdPrinted" / "productIdCheck" / "productId" as printed, whatever its length, plus extras "id_format" saying where it was and how it looked ("top line, 8 digits")
+     · a BARCODE NUMBER - 8, 12 or 13 digits printed with a barcode -> "upc", see 9
+     · a clearly printed number whose role you cannot tell -> extras "unidentified_number" exactly as printed. NEVER "productId" or "upc"
+     Every reading rule below still applies in full. An unfamiliar layout is never a reason to guess
    A wrong one is worse than none, because it attaches this price to a different product. So read it, or say you could not - but do not approximate it.
+   - WHOLE: every part of every digit must be visible. A digit clipped by the tag's plastic sleeve, the rail, a sticker, a finger or the edge of the photo is "?". On labels C and D the tiny top line sits right under the sleeve's edge: check the top of every digit, and the FIRST digit at the left edge, before you write it
    COUNT THE TAGS FIRST. If this image shows MORE THAN ${CONFIG.SKU_MAX_TAGS_IN_FRAME} tags it is a wide shelf shot: the article numbers are physically too small to resolve, so "productIdPrinted", "productIdCheck" and "productId" are null on EVERY row and you do not attempt them. Apply this by counting, not by how readable the digits feel
-   "productIdPrinted" - the 7 digits ONLY, as printed. NOT the codes, date or barcode number that follow them - the whole label-C top line goes in extras "header_line" instead, and the label-B 3-digit code in extras "tag_code". Read the digits one at a time, left to right, naming each one to yourself. Write "?" in place of EVERY digit that will not resolve and keep the others ("24321?6"). A "?" is a correct, useful answer - it is not a failure. null only when you cannot see the number at all
+   "productIdPrinted" - the article number's digits ONLY, as printed. NOT the codes, date or barcode number that follow them - the whole label-C or label-D top line goes in extras "header_line" instead, and the label-B 3-digit code in extras "tag_code". Read the digits one at a time, left to right, naming each one to yourself. Write "?" in place of EVERY digit that will not resolve and keep the others ("24321?6"). A "?" is a correct, useful answer - it is not a failure. null only when you cannot see the number at all
    "productIdCheck" - read the same digits a SECOND time, this time starting from the RIGHT end and moving left, one digit at a time, looking at each digit again rather than copying "productIdPrinted". Write the result in normal left-to-right order ("2432136"), with "?" for any digit that will not resolve
-   "productId" - the 7-digit article number. Keep leading zeros. ONLY when "productIdPrinted" and "productIdCheck" contain no "?" and agree digit for digit - otherwise null
+   "productId" - the article number, digits only. Keep leading zeros ("0699236"). ONLY when "productIdPrinted" and "productIdCheck" contain no "?" and agree digit for digit - otherwise null
    - A digit you settled on because it "looks like" one, or because it matches the shape of the numbers on the neighbouring tags, was not read - write it as "?"
    - LOOK-ALIKES: 5/8, 6/8, 3/8, 3/5, 5/6, 0/8, 8/9, 0/6, 1/7, 1/4, 2/7. If a digit could be either of a pair, it is "?" - even if one seems more likely
    - NULL ON EVERY ROW if the numbers across tags run in a sequence ("2432136", "2432137"), share a long leading run of digits, or repeat
@@ -473,6 +521,7 @@ FIELDS, in the order you will write them:
 9. "upc" - the BARCODE NUMBER the tag prints in full, all 13 (or 8) digits:
    - Label A: the number at the bottom-left, under or beside the square code ("4003786602259"; a short one like "24837156" is 8 digits)
    - Label C: the number printed under the barcode ("4388840221592"). If that one is unreadable and the top line carries a 13-digit number, use that one instead
+   - Label D: the number printed ABOVE the barcode on the paper strip ("4001956218811", or 8 digits: "21077524"). The barcode under the price screen has no digits and is not it
    - Label B: none -> null
    Copy every digit exactly, left to right. If ANY digit will not resolve, upc is null - never write a "?", never guess a digit, never drop one. The code checks the last digit, so a misread is caught and costs you the field
    A number the tag labels "PLU" is returned exactly as printed including the word ("PLU541"). Barcodes on the packs behind the tag and stickers on loose fruit are not the tag
@@ -480,7 +529,7 @@ FIELDS, in the order you will write them:
 10. "organic" - true when the label carries the green "Bio" header card, its brand or name says "Bio" ("EINFACH BIO", "REWE Bio"), or it prints an organic control code ("DE-ÖKO-006")
 
 11. "extras" - anything else printed on THIS tag, as {"key","value"}, values exactly as printed:
-    "price_on_pack", "example_weight", "variable_weight" (see the prices and the size), "name_line", "variety", "origin", "grade", "organic_code" (the control code as printed, "DE-ÖKO-006"), "declaration_note", "package", "size_note", "pack_printed", "total_size_printed", "size_variants", "unit_price_text", "promo_badge", "price_badge", "loyalty_text", "tag_code", "header_line", "has_qr" as above, and "regional" ("true" for the yellow Regional card), "vegan" ("yes" for the V-label or "VEGAN"), "test_rating" ("ÖKO-TEST sehr gut"), "promo_valid_text" (a validity window: "gültig bis 04.11."), "label_type" ("esl_small" for label A, "esl_large" for label B, "paper" for label C, "handwritten")
+    "price_on_pack", "example_weight", "variable_weight" (see the prices and the size), "name_line", "variety", "origin", "grade", "organic_code" (the control code as printed, "DE-ÖKO-006"), "declaration_note", "package", "size_note", "pack_printed", "total_size_printed", "size_variants", "unit_price_text", "promo_badge", "price_badge", "loyalty_text", "tag_code", "header_line", "has_qr" as above, and "regional" ("true" for the yellow Regional card), "vegan" ("yes" for the V-label or "VEGAN"), "test_rating" ("ÖKO-TEST sehr gut"), "promo_valid_text" (a validity window: "gültig bis 04.11."), "label_type" ("esl_small" for label A, "esl_large" for label B, "paper" for label C, "paper_esl" for label D, "other" for a layout that is none of them, "handwritten"), "id_format" and "unidentified_number" (see 8)
     PFAND is never added to or subtracted from the price: "pfand" (the number alone), "pfand_text" (as printed), "pfand_included" ("true" for "inkl.", "false" for "zzgl."), "pfand_type" ("EINWEG" / "MEHRWEG")
 
 BEFORE YOU ANSWER
@@ -503,7 +552,10 @@ Label B, loose produce - "Speisekartoffeln vorw. festk." / "Laura-rotschalig" / 
 {"tagLocation":"shelf 1 from top, tag 1 from left","box2d":[118,40,331,300],"brand":null,"name":"Speisekartoffeln vorw. festk.","brandDisplay":null,"nameDisplay":"Speisekartoffeln Vorw. Festk.","regularPrice":"2.59","regularMultiple":"1","promoPrice":null,"promoMultiple":null,"loyaltyPrice":null,"loyaltyMultiple":null,"unitPrice":"1.30","unitPriceBasis":"1 kg","unitPriceText":"1 kg = 1.30 €","itemSize":"2","itemUom":"kg","rawPriceStrings":["2.59","1 kg = 1.30 €"],"confidence":{"description":"high","price":"high","size":"high","identifiers":"high"},"productIdPrinted":"2330767","productIdCheck":"2330767","productId":"2330767","upc":null,"organic":false,"extras":[{"key":"variety","value":"Laura-rotschalig"},{"key":"declaration_note","value":"Deklaration s. Etikett"},{"key":"package","value":"Beutel"},{"key":"tag_code","value":"024"},{"key":"label_type","value":"esl_large"}]}
 
 Label C under a TIEFPREIS card - a permanent low price, so it is the regular price:
-{"tagLocation":"shelf 1 from top, tag 1 from left","box2d":[118,40,331,300],"brand":"JA!","name":"RD-HAMBURGER HACKFL.","brandDisplay":"ja!","nameDisplay":"Rd-Hamburger Hackfl.","regularPrice":"5.49","regularMultiple":"1","promoPrice":null,"promoMultiple":null,"loyaltyPrice":null,"loyaltyMultiple":null,"unitPrice":"13.73","unitPriceBasis":"1 kg","unitPriceText":"1 kg = 13.73€","itemSize":"400","itemUom":"g","rawPriceStrings":["5.49","1 kg = 13.73€"],"confidence":{"description":"high","price":"high","size":"high","identifiers":"high"},"productIdPrinted":"2432136","productIdCheck":"2432136","productId":"2432136","upc":"4388840221592","organic":false,"extras":[{"key":"header_line","value":"2432136 057 0004 24.08.26 0123"},{"key":"package","value":"PK"},{"key":"price_badge","value":"TIEFPREIS"},{"key":"label_type","value":"paper"}]}`;
+{"tagLocation":"shelf 1 from top, tag 1 from left","box2d":[118,40,331,300],"brand":"JA!","name":"RD-HAMBURGER HACKFL.","brandDisplay":"ja!","nameDisplay":"Rd-Hamburger Hackfl.","regularPrice":"5.49","regularMultiple":"1","promoPrice":null,"promoMultiple":null,"loyaltyPrice":null,"loyaltyMultiple":null,"unitPrice":"13.73","unitPriceBasis":"1 kg","unitPriceText":"1 kg = 13.73€","itemSize":"400","itemUom":"g","rawPriceStrings":["5.49","1 kg = 13.73€"],"confidence":{"description":"high","price":"high","size":"high","identifiers":"high"},"productIdPrinted":"2432136","productIdCheck":"2432136","productId":"2432136","upc":"4388840221592","organic":false,"extras":[{"key":"header_line","value":"2432136 057 0004 24.08.26 0123"},{"key":"package","value":"PK"},{"key":"price_badge","value":"TIEFPREIS"},{"key":"label_type","value":"paper"}]}
+
+Label D - paper strip "0699236 061 0010 0946" / "GEFLUEGEL SALAMI" / "LIGHT 50g ST" / "WILTMANN" / "4001956218811", price screen beside it showing a pale "188" in front of the dark "1.59":
+{"tagLocation":"shelf 1 from top, tag 2 from left","box2d":[500,410,560,620],"brand":"WILTMANN","name":"GEFLUEGEL SALAMI LIGHT","brandDisplay":"Wiltmann","nameDisplay":"Gefluegel Salami Light","regularPrice":"1.59","regularMultiple":"1","promoPrice":null,"promoMultiple":null,"loyaltyPrice":null,"loyaltyMultiple":null,"unitPrice":"31.80","unitPriceBasis":"1 kg","unitPriceText":"1kg = 31.80€","itemSize":"50","itemUom":"g","rawPriceStrings":["1.59","1kg = 31.80€"],"confidence":{"description":"high","price":"high","size":"high","identifiers":"high"},"productIdPrinted":"0699236","productIdCheck":"0699236","productId":"0699236","upc":"4001956218811","organic":false,"extras":[{"key":"header_line","value":"0699236 061 0010 0946"},{"key":"package","value":"ST"},{"key":"label_type","value":"paper_esl"}]}`;
     }
 
     // -----------------------------------------------------------------
@@ -1161,13 +1213,19 @@ This time do NOT return the ingredient declaration or the product claims - they 
     //
     // Two plausible groups means the code is ambiguous and nothing is
     // returned - the printed string still travels in RAW_DATA_JSON.
+    // The digit groups of a printed code, in order. A group with a letter
+    // in it is never repaired (B -> 8, O -> 0): a letter among the digits
+    // means the model was not sure, and a repaired digit is a guess.
+    function digitGroups(value) {
+      if (isBlank(value)) return [];
+      return String(value).trim().split(/[\s|¦\/\\,;:]+/)
+        .map(part => (/[A-Za-z]/.test(part) ? '' : part.replace(/\D/g, '')))
+        .filter(Boolean);
+    }
+
     function normalizeSku(value) {
       if (isBlank(value)) return '';
-      const groups = String(value).trim().split(/[\s|¦\/\\,;:]+/)
-        // A group with a letter in it is never repaired (B -> 8, O -> 0):
-        // a letter among the digits means the model was not sure, and a
-        // repaired digit is a guess.
-        .map(part => (/[A-Za-z]/.test(part) ? '' : part.replace(/\D/g, '')))
+      const groups = digitGroups(value)
         .filter(digits => digits.length >= CONFIG.SKU_MIN_DIGITS && digits.length <= CONFIG.SKU_MAX_DIGITS);
 
       if (groups.length === 0) {
@@ -1820,6 +1878,36 @@ This time do NOT return the ingredient declaration or the product claims - they 
       return sku;
     }
 
+    // An article number read cleanly but in a length the SKU column does
+    // not take (a new tag format, say). Held to the same evidence as
+    // resolveSku - one digit group, no "?", and a second reading that
+    // agrees - and to one more: the second reading is required, not
+    // optional. Returned for RAW_DATA_JSON only, never for SKU.
+    function nonstandardArticleNumber(label) {
+      if (!CONFIG.SKU_NONSTANDARD_TO_RAW) return '';
+      const printed = cleanText(label.productIdPrinted, CONFIG.RAW_MAX_VALUE_CHARS);
+      if (!printed || printed.indexOf('?') !== -1) return '';
+      const groups = digitGroups(printed);
+      if (groups.length !== 1) return '';
+      const digits = groups[0];
+      // The standard length is resolveSku's job, wherever it ended up.
+      if (digits.length >= CONFIG.SKU_MIN_DIGITS && digits.length <= CONFIG.SKU_MAX_DIGITS) return '';
+      if (digits.length < CONFIG.SKU_NONSTANDARD_MIN_DIGITS || digits.length > CONFIG.SKU_NONSTANDARD_MAX_DIGITS) return '';
+
+      const check = cleanText(label.productIdCheck, CONFIG.RAW_MAX_VALUE_CHARS);
+      if (!check || check.indexOf('?') !== -1) return '';
+      const checkDigits = digitGroups(check).join('');
+      if (checkDigits !== digits && checkDigits.split('').reverse().join('') !== digits) return '';
+
+      const claimed = digitGroups(label.productId).join('');
+      if (claimed && claimed !== digits) return '';
+      // A barcode number filed in the wrong field is not an article number.
+      if (digitGroups(label.upc).join('') === digits) return '';
+
+      console.log(`Article number "${digits}" is ${digits.length} digits, not ${CONFIG.SKU_MIN_DIGITS} - kept in RAW_DATA_JSON, not shipped as SKU`);
+      return digits;
+    }
+
     // -----------------------------------------------------------------
     // RAW_DATA_JSON
     // -----------------------------------------------------------------
@@ -2047,9 +2135,15 @@ This time do NOT return the ingredient declaration or the product claims - they 
       const box = normalizeBox(label.box2d);
       if (box) raw.box_2d = box;
       if (upcType) raw.upc_type = upcType;
+      // GS1 prefix 2 is a restricted-circulation number: REWE's own code
+      // for something it packs or weighs in store ("21077524"), not a
+      // GTIN that identifies the product anywhere else.
+      if (upcType === 'gtin' && /^2/.test(normalizeUpc(label.upc).value)) raw.upc_scope = 'store';
       // The printed produce-code text, kept whenever it did not become the
       // UPC (a PLU printed in the article-number slot, say).
       if (pluRaw) raw.plu_raw = pluRaw;
+      const otherArticle = nonstandardArticleNumber(label);
+      if (otherArticle) raw.article_number_nonstandard = otherArticle;
       // printed is the token as printed, so cents vs euros and the basis
       // survive; a response without it falls back to the number.
       if (unitInfo) {
