@@ -7,8 +7,9 @@
  *   - model, temperature 0, high media resolution
  *   - article number: five checks per digit, "?" for a digit that fails
  *     one, a second right-to-left reading (productIdCheck) that must
- *     agree, the 'high' identifiers gate, a required printed token, and
- *     patterned numbers emptying the frame
+ *     agree, and the 'high' identifiers gate (2026-12-17: the required
+ *     printed token is off, and only a repeated number is emptied - no
+ *     longer the whole frame)
  *   - letters inside an article number reject it instead of being
  *     "repaired" (B -> 8, O -> 0)
  *   - prompt: "shelf price label" wording, the small struck-through old
@@ -123,11 +124,11 @@
       // two fields agree and the row ships. Nothing in the response can
       // reveal that - only the photo can.
       //
-      // ON since 2026-09-28: an empty SKU is preferred to a wrong one, so a
-      // productId with no transcription behind it does not ship. If the SKU
-      // column suddenly empties, check that the model is still filling
-      // productIdPrinted before turning this off.
-      SKU_REQUIRE_PRINTED_TOKEN: true,
+      // OFF since 2026-12-17, as in rewe.js and lidl.js: a forgotten
+      // productIdPrinted no longer costs the row its SKU. The checks that
+      // matter still run - a "?" withholds it, and a second reading that
+      // disagrees drops it.
+      SKU_REQUIRE_PRINTED_TOKEN: false,
 
       // The lowest confidence.identifiers grade whose article number ships.
       // The model grades legibility and then fills productId anyway - the
@@ -139,12 +140,6 @@
       // measuring misreads against the photos.
       SKU_MIN_CONFIDENCE: 'high',
 
-      // Article numbers that look filled in rather than read: two in one
-      // frame that are consecutive (637739, 637740) or differ only in the
-      // last digit. Real neighbours on a shelf are unrelated numbers. When
-      // it trips, every SKU in the frame is emptied - the prompt's "NULL
-      // ON EVERY ROW" rule, enforced.
-      SKU_REJECT_PATTERNED: true,
 
       // ALDI NORD ONLY. The store barcode printed on the tag embeds the
       // article number ("2009010007489" carries "1000748"). When a "20"
@@ -166,14 +161,6 @@
       // The same, when the unit price cannot be verified at all (no size,
       // units that do not compare). '' = keep "Clean" and only log it.
       UNIT_PRICE_AMBIGUOUS_FLAG: 'Check',
-
-      // A BACKSTOP only. The primary test is the unit-price anchor in the
-      // prompt, because a count cannot tell a tight 9-tag close-up from a
-      // distant 9-tag aisle shot. A 9-tag chocolate shelf had perfectly
-      // legible numbers ("456080|4|F1"); the frames that fabricated
-      // carried 17-20 tags. Enforced in code: past this many tags every
-      // SKU in the frame is emptied. 0 = off.
-      SKU_MAX_TAGS_IN_FRAME: 0,
 
       // costco.js skips any label without BOTH a price and a product ID.
       // Measured on the real ALDI export that would drop 34 percent of rows, so
@@ -449,7 +436,7 @@ FIELDS, in the order you will write them:
    "productIdPrinted" - what you actually see there, copied as printed ("1000748"). Check the digits one at a time, left to right. Write "?" in place of EVERY digit that fails a check and keep the others (for the example label above: "1000?48"). A "?" is a correct, useful answer - it is not a failure. null only when you cannot see the number at all
    "productIdCheck" - read the same digits a SECOND time, this time starting from the RIGHT end and moving left, one digit at a time, looking at each digit again rather than copying "productIdPrinted". Write the result in normal left-to-right order ("1000748"), with "?" for any digit that fails a check
    "productId" - the digits alone, leading zeros kept, ONLY when "productIdPrinted" and "productIdCheck" contain no "?" and agree digit for digit. Otherwise null
-   - NULL ON EVERY ROW if the numbers across labels run in a sequence, share a long leading run of digits, or repeat
+   - The SAME number on two different labels was copied, not read -> null on THOSE labels only. Numbers that look alike, share leading digits or count up are normal (variants of one product often sit side by side) - never empty other labels because of them
    - NEVER from the packaging or a shelf tray. Trays print big logistics numbers ("203121 (SAP)", "Art: 1000404-030") inches from the label
 
 10. "barcodeDigits" - the LONG number printed above the LEFT end of the barcode, "2009010007489", copied digit by digit exactly as printed. null if you cannot read every digit
@@ -471,7 +458,7 @@ BEFORE YOU ANSWER
 1. Two rows with the same tagLocation -> you read one label twice. Keep one
 2. A label you can see in the photo but did not write -> write it now, or confirm its price is not fully readable
 3. Every label: did you check it for a small struck-through old price?
-4. The same productId on two rows, or productIds that count up -> set every one of them to null
+4. The same productId on two rows -> set THOSE rows to null. Similar or consecutive numbers on different tags are fine - leave them
 5. Any value you cannot point to on its own label -> null
 
 "tags" is a JSON ARRAY, one object per label with a fully readable price, in the order you located them. [] if no label has one. Numbers as strings, dot decimal, no symbol.
@@ -2460,25 +2447,6 @@ This time do NOT return the ingredient declaration or the product claims - they 
     const ctx = { imagesInput, imageUrl, lastSeen, pinnedCountry };
     const rows = kept.map(entry => buildRow(entry.label, ctx, split, count > 1 ? 'yes' : 'no', entry.packaging));
     console.log(`Found ${rows.length} product(s)`);
-
-    // A wide shelf shot: the article numbers are too small to resolve, and
-    // the frames that fabricated them all carried this many tags or more.
-    if (CONFIG.SKU_MAX_TAGS_IN_FRAME > 0 && allLabels.length > CONFIG.SKU_MAX_TAGS_IN_FRAME) {
-      const withSku = rows.filter(row => row.SKU).length;
-      if (withSku > 0) console.warn(`Dropping ${withSku} SKU(s) - ${allLabels.length} tags in frame, limit ${CONFIG.SKU_MAX_TAGS_IN_FRAME}`);
-      rows.forEach(row => { row.SKU = ''; });
-    }
-
-    if (CONFIG.SKU_REJECT_PATTERNED) {
-      const skus = rows.map(row => row.SKU).filter(Boolean);
-      const patterned = skus.some((a, i) => skus.slice(i + 1).some(b =>
-        a !== b && a.length === b.length &&
-        (Math.abs(Number(a) - Number(b)) === 1 || a.slice(0, -1) === b.slice(0, -1))));
-      if (patterned) {
-        console.warn(`Dropping ${skus.length} SKU(s) - the numbers run in a sequence (${skus.join(', ')})`);
-        rows.forEach(row => { row.SKU = ''; });
-      }
-    }
 
     // Every tag has its own article number, so one repeated across rows
     // was copied rather than read. The prompt asks for null; this enforces

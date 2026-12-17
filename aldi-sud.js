@@ -144,13 +144,16 @@
       // two fields agree and the row ships. Nothing in the response can
       // reveal that - only the photo can.
       //
-      // ON since 2026-09-28: an empty SKU is preferred to a wrong one, so a
-      // productId with no transcription behind it does not ship. If the SKU
-      // column suddenly empties, check that the model is still filling
-      // productIdPrinted before turning this off.
-      SKU_REQUIRE_PRINTED_TOKEN: true,
+      // OFF since 2026-12-17, as in rewe.js and lidl.js: a forgotten
+      // productIdPrinted no longer costs the row its SKU. The checks that
+      // matter still run - a "?" withholds it, and a second reading that
+      // disagrees drops it.
+      SKU_REQUIRE_PRINTED_TOKEN: false,
 
-      // The lowest confidence.identifiers grade whose article number ships.
+      // The lowest article-number grade that ships. Since 2026-12-17 the
+      // grade is worked out in code from the model's yes/no checks
+      // (idChecks, see idChecksGrade); the model's own "identifiers" grade
+      // is only the fallback for a response without them.
       // The model grades legibility and then fills productId anyway - the
       // prompt tells it a grade must not empty a field - so without this the
       // grade is recorded and ignored. The three substituted numbers on the
@@ -160,12 +163,6 @@
       // measuring misreads against the photos.
       SKU_MIN_CONFIDENCE: 'high',
 
-      // Article numbers that look filled in rather than read: two in one
-      // frame that are consecutive (637739, 637740) or differ only in the
-      // last digit. Real neighbours on a shelf are unrelated numbers. When
-      // it trips, every SKU in the frame is emptied - the prompt's "NULL
-      // ON EVERY ROW" rule, enforced.
-      SKU_REJECT_PATTERNED: true,
 
       // Unit-price check tolerance: the larger of the two.
       UNIT_PRICE_TOLERANCE_ABS: 0.02,
@@ -178,14 +175,6 @@
       // The same, when the unit price cannot be verified at all (no size,
       // units that do not compare). '' = keep "Clean" and only log it.
       UNIT_PRICE_AMBIGUOUS_FLAG: 'Check',
-
-      // A BACKSTOP only. The primary test is the unit-price anchor in the
-      // prompt, because a count cannot tell a tight 9-tag close-up from a
-      // distant 9-tag aisle shot. A 9-tag chocolate shelf had perfectly
-      // legible numbers ("456080|4|F1"); the frames that fabricated
-      // carried 17-20 tags. Enforced in code: past this many tags every
-      // SKU in the frame is emptied. 0 = off.
-      SKU_MAX_TAGS_IN_FRAME: 0,
 
       // costco.js skips any label without BOTH a price and a product ID.
       // Measured on the real ALDI export that would drop 34 percent of rows, so
@@ -456,10 +445,17 @@ FIELDS, in the order you will write them:
    c. SEPARATE - it does not merge with the digit beside it. The bar touching the last digit is normal and does not fail this check
    d. ONLY ONE READING - it cannot also be its look-alike: 5/8, 6/8, 3/8, 3/5, 5/6, 0/8, 8/9, 0/6, 1/7, 1/4, 2/7. In this small print an 8 is the most common misreading of a 5, 6 or 3 - before you write an 8, check that BOTH of its loops are closed. If a digit could be either, it fails - even if one seems more likely
    e. SEEN, NOT INFERRED - you read it from the pixels of this digit, not from the digits around it, the usual length, the neighbouring labels, the numbers printed on the shelf trays or the numbers in these instructions
+   "idChecks" - write this FIRST, before any digit: answer checks a-d for the article number as a whole, one honest yes/no each. These answers - not the "identifiers" grade above - decide whether the number is used
+     "whole": true only if EVERY digit passes a
+     "sharp": true only if EVERY digit passes b
+     "separate": true only if EVERY digit passes c
+     "oneReading": true only if EVERY digit passes d
+     "printSize": how large the digits are in this photo - "large" (read at a glance), "small" (readable when you look closely), "tiny" (a few pixels tall, strokes run together)
+     A "false" is a correct, useful answer, not a failure. null for the whole object only when no article number is visible at all
    "productIdPrinted" - what you actually see there, copied as printed: "637739|4|F1" when you can read the batch part too, or just "637739" when you cannot. Check the digits before the bar one at a time, left to right. Write "?" in place of EVERY digit that fails a check and keep the others (for the example label above: "6377?9|4|F1"). A "?" is a correct, useful answer - it is not a failure. null only when you cannot see the number at all
    "productIdCheck" - read the same 6 digits a SECOND time, this time starting from the RIGHT end and moving left, one digit at a time, looking at each digit again rather than copying "productIdPrinted". Write the result in normal left-to-right order ("637739"), with "?" for any digit that fails a check
    "productId" - the 6 digits alone, ONLY when "productIdPrinted" and "productIdCheck" contain no "?" and agree digit for digit: "637739|4|F1" -> "637739". Otherwise null
-   - NULL ON EVERY ROW if two numbers across labels are consecutive, differ only in the last digit, or repeat
+   - The SAME number on two different labels was copied, not read -> null on THOSE labels only. Numbers that look alike, share leading digits or count up are normal (variants of one product often sit side by side) - never empty other labels because of them
    - NEVER from the packaging or a shelf tray. Trays print big logistics numbers ("203121 (SAP)", "Art: 1000404-030") inches from the label
 
 9. "upc" - null unless the LABEL ITSELF prints a barcode's full digits (all 8 or 13 of them) or a number it labels "PLU" (returned as printed, "PLU4011"). A PLU NEVER goes in productId. A QR or Datamatrix square is not an identifier - add extras "has_qr" instead
@@ -474,7 +470,7 @@ BEFORE YOU ANSWER
 1. Two rows with the same tagLocation -> you read one label twice. Keep one
 2. A label you can see in the photo but did not write -> write it now, or confirm its price is not fully readable
 3. Every label: did you check it for a small struck-through old price?
-4. The same productId on two rows, or productIds that count up -> set every one of them to null
+4. The same productId on two rows -> set THOSE rows to null. Similar or consecutive numbers on different tags are fine - leave them
 5. Any value you cannot point to on its own label -> null
 
 "tags" is a JSON ARRAY, one object per label with a fully readable price, in the order you located them. [] if no label has one. Numbers as strings, dot decimal, no symbol.
@@ -482,13 +478,13 @@ BEFORE YOU ANSWER
 THREE EXAMPLES.
 
 A regular label, article number read:
-{"tagLocation":"shelf 1 from top, label 2 from left","box2d":[118,402,331,598],"brand":"MOSER ROTH","name":"Trüffelpralinen","brandDisplay":"Moser Roth","nameDisplay":"Trüffelpralinen","regularPrice":"3.99","regularMultiple":"1","promoPrice":null,"promoMultiple":null,"loyaltyPrice":null,"loyaltyMultiple":null,"unitPrice":"19.95","unitPriceBasis":"kg","unitPriceText":"19.95/kg","itemSize":"200","itemUom":"g","rawPriceStrings":["3.99","19.95/kg"],"confidence":{"description":"high","price":"high","size":"high","identifiers":"high"},"productIdPrinted":"637739|4|F1","productIdCheck":"637739","productId":"637739","upc":null,"organic":false,"extras":[{"key":"label_type","value":"paper"}]}
+{"tagLocation":"shelf 1 from top, label 2 from left","box2d":[118,402,331,598],"brand":"MOSER ROTH","name":"Trüffelpralinen","brandDisplay":"Moser Roth","nameDisplay":"Trüffelpralinen","regularPrice":"3.99","regularMultiple":"1","promoPrice":null,"promoMultiple":null,"loyaltyPrice":null,"loyaltyMultiple":null,"unitPrice":"19.95","unitPriceBasis":"kg","unitPriceText":"19.95/kg","itemSize":"200","itemUom":"g","rawPriceStrings":["3.99","19.95/kg"],"confidence":{"description":"high","price":"high","size":"high","identifiers":"high"},"idChecks":{"whole":true,"sharp":true,"separate":true,"oneReading":true,"printSize":"small"},"productIdPrinted":"637739|4|F1","productIdCheck":"637739","productId":"637739","upc":null,"organic":false,"extras":[{"key":"label_type","value":"paper"}]}
 
 The same label in poorer light - the fifth digit could be a 3 or an 8, so it is "?" and the article number is not captured. The row is still worth returning:
-{"tagLocation":"shelf 1 from top, label 2 from left","box2d":[118,402,331,598],"brand":"MOSER ROTH","name":"Trüffelpralinen","brandDisplay":"Moser Roth","nameDisplay":"Trüffelpralinen","regularPrice":"3.99","regularMultiple":"1","promoPrice":null,"promoMultiple":null,"loyaltyPrice":null,"loyaltyMultiple":null,"unitPrice":"19.95","unitPriceBasis":"kg","unitPriceText":"19.95/kg","itemSize":"200","itemUom":"g","rawPriceStrings":["3.99","19.95/kg"],"confidence":{"description":"high","price":"high","size":"high","identifiers":"low"},"productIdPrinted":"6377?9|4|F1","productIdCheck":"6377?9","productId":null,"upc":null,"organic":false,"extras":[{"key":"label_type","value":"paper"}]}
+{"tagLocation":"shelf 1 from top, label 2 from left","box2d":[118,402,331,598],"brand":"MOSER ROTH","name":"Trüffelpralinen","brandDisplay":"Moser Roth","nameDisplay":"Trüffelpralinen","regularPrice":"3.99","regularMultiple":"1","promoPrice":null,"promoMultiple":null,"loyaltyPrice":null,"loyaltyMultiple":null,"unitPrice":"19.95","unitPriceBasis":"kg","unitPriceText":"19.95/kg","itemSize":"200","itemUom":"g","rawPriceStrings":["3.99","19.95/kg"],"confidence":{"description":"high","price":"high","size":"high","identifiers":"low"},"idChecks":{"whole":true,"sharp":true,"separate":true,"oneReading":false,"printSize":"small"},"productIdPrinted":"6377?9|4|F1","productIdCheck":"6377?9","productId":null,"upc":null,"organic":false,"extras":[{"key":"label_type","value":"paper"}]}
 
 A red electronic promotion label - big price 2.49, small struck-through 2.99 to its right, badge "NUR FÜR KURZE ZEIT":
-{"tagLocation":"shelf 3 from top, label 1 from left","box2d":[700,40,900,300],"brand":"CUCINA","name":"Pesto Genovese","brandDisplay":"Cucina","nameDisplay":"Pesto Genovese","regularPrice":"2.99","regularMultiple":"1","promoPrice":"2.49","promoMultiple":"1","loyaltyPrice":null,"loyaltyMultiple":null,"unitPrice":"13.11","unitPriceBasis":"kg","unitPriceText":"13.11/kg","itemSize":"190","itemUom":"g","rawPriceStrings":["2.49","2.99","13.11/kg"],"confidence":{"description":"high","price":"high","size":"high","identifiers":"medium"},"productIdPrinted":null,"productIdCheck":null,"productId":null,"upc":null,"organic":false,"extras":[{"key":"label_type","value":"esl_eink"},{"key":"promo_badge","value":"NUR FÜR KURZE ZEIT"}]}`;
+{"tagLocation":"shelf 3 from top, label 1 from left","box2d":[700,40,900,300],"brand":"CUCINA","name":"Pesto Genovese","brandDisplay":"Cucina","nameDisplay":"Pesto Genovese","regularPrice":"2.99","regularMultiple":"1","promoPrice":"2.49","promoMultiple":"1","loyaltyPrice":null,"loyaltyMultiple":null,"unitPrice":"13.11","unitPriceBasis":"kg","unitPriceText":"13.11/kg","itemSize":"190","itemUom":"g","rawPriceStrings":["2.49","2.99","13.11/kg"],"confidence":{"description":"high","price":"high","size":"high","identifiers":"medium"},"idChecks":null,"productIdPrinted":null,"productIdCheck":null,"productId":null,"upc":null,"organic":false,"extras":[{"key":"label_type","value":"esl_eink"},{"key":"promo_badge","value":"NUR FÜR KURZE ZEIT"}]}`;
     }
 
     // -----------------------------------------------------------------
@@ -694,6 +690,21 @@ Return ONE JSON OBJECT with the single key "tags", in the order you located the 
             },
             propertyOrdering: ['description', 'price', 'size', 'identifiers']
           },
+          // The article number's checks a-d from the prompt, answered one by
+          // one. The code turns them into the grade the SKU gate uses (see
+          // idChecksGrade) instead of trusting a single overall grade.
+          idChecks: {
+            type: 'OBJECT',
+            nullable: true,
+            properties: {
+              whole: { type: 'BOOLEAN', nullable: true },
+              sharp: { type: 'BOOLEAN', nullable: true },
+              separate: { type: 'BOOLEAN', nullable: true },
+              oneReading: { type: 'BOOLEAN', nullable: true },
+              printSize: { type: 'STRING', nullable: true }
+            },
+            propertyOrdering: ['whole', 'sharp', 'separate', 'oneReading', 'printSize']
+          },
           extras: {
             type: 'ARRAY',
             items: {
@@ -718,7 +729,7 @@ Return ONE JSON OBJECT with the single key "tags", in the order you located the 
           'regularPrice', 'regularMultiple', 'promoPrice', 'promoMultiple',
           'loyaltyPrice', 'loyaltyMultiple',
           'unitPrice', 'unitPriceBasis', 'unitPriceText', 'itemSize', 'itemUom',
-          'rawPriceStrings', 'confidence',
+          'rawPriceStrings', 'confidence', 'idChecks',
           'productIdPrinted', 'productIdCheck', 'productId', 'upc', 'organic', 'extras'
         ]
       }
@@ -1740,16 +1751,46 @@ This time do NOT return the ingredient declaration or the product claims - they 
       return bound;
     }
 
-    // Whether the model's own identifiers grade clears CONFIG.SKU_MIN_CONFIDENCE.
+    // The article number's grade, worked out from the model's yes/no
+    // answers to checks a-d (idChecks) rather than its overall feeling:
+    //   high   - whole, sharp, separate and one reading, print not "tiny"
+    //   medium - all four pass, but the print is "tiny"
+    //   low    - any check false or unanswered
+    // '' when the response has no idChecks (an older prompt): the caller
+    // then falls back to the model's own "identifiers" grade.
+    function idChecksGrade(checks) {
+      if (!checks || typeof checks !== 'object') return '';
+      const passed = ['whole', 'sharp', 'separate', 'oneReading'].every(key => checks[key] === true);
+      if (!passed) return 'low';
+      return String(checks.printSize || '').trim().toLowerCase() === 'tiny' ? 'medium' : 'high';
+    }
+
+    // The failed checks by name, for the log and RAW_DATA_JSON.
+    function idChecksFailed(checks) {
+      if (!checks || typeof checks !== 'object') return [];
+      const failed = ['whole', 'sharp', 'separate', 'oneReading'].filter(key => checks[key] !== true);
+      if (String(checks.printSize || '').trim().toLowerCase() === 'tiny') failed.push('printSize');
+      return failed;
+    }
+
+    // The grade the SKU gate uses: from idChecks when the model answered
+    // them, otherwise its own "identifiers" grade.
+    function skuGrade(label) {
+      return idChecksGrade(label.idChecks) || normalizeConfidence(label.confidence && label.confidence.identifiers);
+    }
+
+    // Whether the article number's grade clears CONFIG.SKU_MIN_CONFIDENCE.
     // Only logged when there was a number to withhold.
     function skuConfident(label) {
       const ranks = { low: 1, medium: 2, high: 3 };
       const needed = ranks[normalizeConfidence(CONFIG.SKU_MIN_CONFIDENCE)];
       if (!needed) return true;
-      const grade = normalizeConfidence(label.confidence && label.confidence.identifiers);
+      const grade = skuGrade(label);
       if ((ranks[grade] || 0) >= needed) return true;
       if (!isBlank(label.productIdPrinted) || !isBlank(label.productId)) {
-        console.warn(`Withholding SKU "${label.productIdPrinted || label.productId}" - identifiers graded "${grade || 'none'}", needs "${CONFIG.SKU_MIN_CONFIDENCE}"`);
+        const failed = idChecksFailed(label.idChecks);
+        const why = failed.length > 0 ? `checks failed: ${failed.join(', ')}` : `graded "${grade || 'none'}"`;
+        console.warn(`Withholding SKU "${label.productIdPrinted || label.productId}" - ${why}, needs "${CONFIG.SKU_MIN_CONFIDENCE}"`);
       }
       return false;
     }
@@ -2069,6 +2110,23 @@ This time do NOT return the ingredient declaration or the product claims - they 
 
       const confidence = buildConfidence(label.confidence);
       if (confidence) raw.confidence = confidence;
+
+      // What the model answered for checks a-d, the grade the code made of
+      // them, and which ones failed - the reviewer's answer to "why is the
+      // SKU empty?". "identifiers" in confidence stays the model's own.
+      if (label.idChecks && typeof label.idChecks === 'object') {
+        const checks = label.idChecks;
+        const out = {};
+        ['whole', 'sharp', 'separate', 'oneReading'].forEach(key => {
+          if (typeof checks[key] === 'boolean') out[key === 'oneReading' ? 'one_reading' : key] = checks[key];
+        });
+        const size = String(checks.printSize || '').trim().toLowerCase();
+        if (['large', 'small', 'tiny'].indexOf(size) !== -1) out.print_size = size;
+        out.grade = idChecksGrade(checks);
+        const failed = idChecksFailed(checks);
+        if (failed.length > 0) out.failed = failed;
+        raw.id_checks = out;
+      }
 
       const extras = Array.isArray(label.extras) ? label.extras : [];
 
@@ -2400,25 +2458,6 @@ This time do NOT return the ingredient declaration or the product claims - they 
     const ctx = { imagesInput, imageUrl, lastSeen, pinnedCountry };
     const rows = kept.map(entry => buildRow(entry.label, ctx, split, count > 1 ? 'yes' : 'no', entry.packaging));
     console.log(`Found ${rows.length} product(s)`);
-
-    // A wide shelf shot: the article numbers are too small to resolve, and
-    // the frames that fabricated them all carried this many tags or more.
-    if (CONFIG.SKU_MAX_TAGS_IN_FRAME > 0 && allLabels.length > CONFIG.SKU_MAX_TAGS_IN_FRAME) {
-      const withSku = rows.filter(row => row.SKU).length;
-      if (withSku > 0) console.warn(`Dropping ${withSku} SKU(s) - ${allLabels.length} tags in frame, limit ${CONFIG.SKU_MAX_TAGS_IN_FRAME}`);
-      rows.forEach(row => { row.SKU = ''; });
-    }
-
-    if (CONFIG.SKU_REJECT_PATTERNED) {
-      const skus = rows.map(row => row.SKU).filter(Boolean);
-      const patterned = skus.some((a, i) => skus.slice(i + 1).some(b =>
-        a !== b && a.length === b.length &&
-        (Math.abs(Number(a) - Number(b)) === 1 || a.slice(0, -1) === b.slice(0, -1))));
-      if (patterned) {
-        console.warn(`Dropping ${skus.length} SKU(s) - the numbers run in a sequence (${skus.join(', ')})`);
-        rows.forEach(row => { row.SKU = ''; });
-      }
-    }
 
     // Every tag has its own article number, so one repeated across rows
     // was copied rather than read. The prompt asks for null; this enforces

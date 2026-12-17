@@ -182,13 +182,6 @@
       // units that do not compare). '' = keep "Clean" and only log it.
       UNIT_PRICE_AMBIGUOUS_FLAG: 'Check',
 
-      // Used in the prompt. Above this many tags in one frame the article
-      // numbers are too small to resolve, so the prompt tells the model not
-      // to attempt them. 6 is the value measured on the Lidl samples; the
-      // REWE samples are close-ups of one tag each, so it is unmeasured
-      // here - revisit it once wide REWE shelf shots come in.
-      SKU_MAX_TAGS_IN_FRAME: 6,
-
       // costco.js skips any label without BOTH a price and a product ID.
       // Measured on the real ALDI export that would drop 34 percent of rows, so
       // it is off: a priced row with no article number is still the
@@ -508,13 +501,12 @@ FIELDS, in the order you will write them:
      Every reading rule below still applies in full. An unfamiliar layout is never a reason to guess
    A wrong one is worse than none, because it attaches this price to a different product. So read it, or say you could not - but do not approximate it.
    - WHOLE: every part of every digit must be visible. A digit clipped by the tag's plastic sleeve, the rail, a sticker, a finger or the edge of the photo is "?". On labels C and D the tiny top line sits right under the sleeve's edge: check the top of every digit, and the FIRST digit at the left edge, before you write it
-   COUNT THE TAGS FIRST. If this image shows MORE THAN ${CONFIG.SKU_MAX_TAGS_IN_FRAME} tags it is a wide shelf shot: the article numbers are physically too small to resolve, so "productIdPrinted", "productIdCheck" and "productId" are null on EVERY row and you do not attempt them. Apply this by counting, not by how readable the digits feel
    "productIdPrinted" - the article number's digits ONLY, as printed. NOT the codes, date or barcode number that follow them - the whole label-C or label-D top line goes in extras "header_line" instead, and the label-B 3-digit code in extras "tag_code". Read the digits one at a time, left to right, naming each one to yourself. Write "?" in place of EVERY digit that will not resolve and keep the others ("24321?6"). A "?" is a correct, useful answer - it is not a failure. null only when you cannot see the number at all
    "productIdCheck" - read the same digits a SECOND time, this time starting from the RIGHT end and moving left, one digit at a time, looking at each digit again rather than copying "productIdPrinted". Write the result in normal left-to-right order ("2432136"), with "?" for any digit that will not resolve
    "productId" - the article number, digits only. Keep leading zeros ("0699236"). ONLY when "productIdPrinted" and "productIdCheck" contain no "?" and agree digit for digit - otherwise null
    - A digit you settled on because it "looks like" one, or because it matches the shape of the numbers on the neighbouring tags, was not read - write it as "?"
    - LOOK-ALIKES: 5/8, 6/8, 3/8, 3/5, 5/6, 0/8, 8/9, 0/6, 1/7, 1/4, 2/7. If a digit could be either of a pair, it is "?" - even if one seems more likely
-   - NULL ON EVERY ROW if the numbers across tags run in a sequence ("2432136", "2432137"), share a long leading run of digits, or repeat
+   - The SAME number on two different tags was copied, not read -> null on THOSE tags only. Numbers that look alike, share leading digits or count up are normal (variants of one product often sit side by side) - never empty other tags because of them
    - The square code itself cannot be decoded and is NOT an identifier -> extras "has_qr" = "true"
    - NEVER from the packaging
 
@@ -535,7 +527,7 @@ FIELDS, in the order you will write them:
 BEFORE YOU ANSWER
 1. Two rows with the same tagLocation -> you read one tag twice. Keep one
 2. A tag you can see in the photo but did not write -> write it now, or confirm it has no readable price
-3. The same productId on two rows, or productIds that count up -> set every one of them to null
+3. The same productId on two rows -> set THOSE rows to null. Similar or consecutive numbers on different tags are fine - leave them
 4. Any value you cannot point to on its own tag -> null
 
 "tags" is a JSON ARRAY, one object per tag with a readable price, in the order you located them. [] if no tag has one. Numbers as strings, dot decimal, no symbol.
